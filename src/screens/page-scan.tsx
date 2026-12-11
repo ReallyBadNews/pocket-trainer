@@ -1,3 +1,4 @@
+import { FieldGuide } from '@/components/field-guide';
 import Animated, { FlipInYLeft, ZoomIn } from 'react-native-reanimated';
 import { useChromeScroll } from '@/components/scroll-chrome';
 import { Image } from 'expo-image';
@@ -184,7 +185,7 @@ export function PageScan({
     if (isCurrent()) setBusy(false);
   }
 
-  async function takePhoto(library = false, system = false) {
+  async function takePhoto(library = false, system = false, target: PageLayout | null = layout) {
     if (busy || adding) return;
     setError(null);
 
@@ -218,8 +219,16 @@ export function PageScan({
       if (result.canceled || !alive.current) return;
       const asset = result.assets[0];
       const next = { uri: asset.uri, width: asset.width, height: asset.height };
+
+      if (!target) {
+        onCardPhoto({ ...next, library: true });
+
+        return;
+      }
+
+      setLayout(target);
       setPhoto(next);
-      await readPage(next, layout);
+      await readPage(next, target);
     } catch (e) {
       console.warn('Page photo failed', e);
 
@@ -388,7 +397,7 @@ export function PageScan({
             language={language}
             onCapture={acceptLive}
             onFallback={() => leaveLive(() => takePhoto(false, true))}
-            onLibrary={() => leaveLive(() => takePhoto(true))}
+            onLibrary={(page) => leaveLive(() => takePhoto(true, false, page ?? null))}
             onClose={() => setLiveOpen(false)}
           />
         )}
@@ -437,12 +446,7 @@ export function PageScan({
           />
           {!photo ? (
             <>
-              <View style={s.captureGuide}>
-                <Icon name="binder" size={34} color={C.muted} />
-                <Txt muted variant="caption" style={{ textAlign: 'center' }}>
-                  Hold the phone flat above one binder page. Tilt it slightly if the sleeves shine.
-                </Txt>
-              </View>
+              <FieldGuide mode="page" />
               <Button title="Open camera" icon="camera" onPress={() => takePhoto()} disabled={busy || adding} />
               <ActionRow
                 icon="photo"
@@ -583,7 +587,6 @@ export function PageScan({
 
 const s = StyleSheet.create({
   list: { padding: S.xl, paddingBottom: 40 },
-  captureGuide: { alignItems: 'center', justifyContent: 'center', gap: S.sm, paddingVertical: S.md },
   locked: { opacity: 0.45, pointerEvents: 'none' },
   grid: {
     flexDirection: 'row',

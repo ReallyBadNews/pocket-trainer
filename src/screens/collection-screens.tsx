@@ -1,10 +1,10 @@
+import { FieldGuide } from '@/components/field-guide';
 import Animated from 'react-native-reanimated';
 import { useChromeScroll } from '@/components/scroll-chrome';
 import { Image } from 'expo-image';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import {
-  ActionRow,
   ButtonRow,
   C,
   CardArt,
@@ -31,7 +31,7 @@ import { HoloShine } from '@/components/celebration';
 import { isShiny } from '@/lib/shine';
 import { BINDER_SORTS, needsPrinting, sortBinderEntries } from '@/lib/binder-order';
 import { usePricing } from '@/lib/use-pricing';
-import { speciesTypes, typeCounts, typeLabel, type PokemonType } from '@/lib/species-details';
+import { TYPE_COLORS, speciesTypes, typeCounts, typeLabel, type PokemonType } from '@/lib/species-details';
 import { setProgress } from '@/lib/set-progress';
 import { BINDER_VIEWS, BinderPages } from '@/components/binder-pages';
 import { wishesOf } from '@/lib/wishlist';
@@ -63,7 +63,7 @@ export function DexScreen() {
   const [listWidth, setListWidth] = useState(0);
   const contentWidth = (listWidth || Math.min(width, 1100)) - S.xl * 2;
   const gridWidth = contentWidth / Math.min(fontScale, 1.4);
-  const columns = gridWidth >= 850 ? 5 : gridWidth >= 600 ? 4 : gridWidth >= 450 ? 3 : 2;
+  const columns = gridWidth >= 850 ? 5 : gridWidth >= 600 ? 4 : gridWidth >= 318 ? 3 : 2;
   const discovered = useMemo(() => discoveredIds(trainer), [trainer]);
   const types = useMemo(() => typeCounts(discovered), [discovered]);
   // A type disappears from the readout if its last card is deleted; stop filtering by it too.
@@ -99,28 +99,38 @@ export function DexScreen() {
       maxToRenderPerBatch={20}
       ListHeaderComponent={
         <View style={s.header}>
-          <View>
-            <View style={s.titleRow}>
-              <Txt accessibilityRole="header" variant="title" style={{ flex: 1 }}>
-                Your Pokédex
-              </Txt>
-              <IconButton icon="quiz" label="Play Who’s That Pokémon?" onPress={nav.openQuiz} />
-            </View>
-            <Txt muted variant="caption">
-              {discovered.size} discovered
+          <View style={s.titleRow}>
+            <Txt accessibilityRole="header" variant="title" style={{ flex: 1 }}>
+              Your Pokédex
             </Txt>
+            <LinkButton icon="quiz" title="Play quiz" onPress={nav.openQuiz} />
           </View>
-          {trainer.entries.length > 0 && (
-            <CollectionValue entries={trainer.entries} onPress={() => openPage('/collection-value')} />
-          )}
-          {discovered.size > 0 && (
-            <ActionRow
-              icon="dex"
-              title="Pokédex overview"
-              value={`${discovered.size} of ${species.length}`}
-              onPress={() => openPage('/discoveries')}
-            />
-          )}
+          {!query &&
+            !activeType &&
+            show === 'all' &&
+            (discovered.size ? (
+              <FieldGuide
+                mode="card"
+                title={discovered.size + ' discovered'}
+                detail={
+                  totalCards(trainer) +
+                  ' ' +
+                  (totalCards(trainer) === 1 ? 'card' : 'cards') +
+                  ' · ' +
+                  types.length +
+                  ' ' +
+                  (types.length === 1 ? 'type' : 'types')
+                }
+                onPress={() => openPage('/discoveries')}
+              />
+            ) : (
+              <FieldGuide
+                mode="card"
+                title="First discovery"
+                detail="Scan a card to light up your Pokédex."
+                onPress={() => nav.openScan()}
+              />
+            ))}
           <SearchBox
             value={query}
             onChange={(value) => setBrowse({ query: value })}
@@ -148,23 +158,6 @@ export function DexScreen() {
               />
             )}
           </ButtonRow>
-          {!discovered.size && show !== 'discovered' && !query && !activeType && (
-            <View style={s.section}>
-              <Txt accessibilityRole="header" variant="subtitle">
-                Your first discovery is waiting
-              </Txt>
-              <Txt muted variant="caption">
-                Add a Pokémon card to bring its entry to life.
-              </Txt>
-              <Button
-                size="medium"
-                title="Scan a card"
-                icon="scan"
-                onPress={() => nav.openScan()}
-                style={{ alignSelf: 'flex-start' }}
-              />
-            </View>
-          )}
           {(query || activeType || show !== 'all') && (
             <View style={s.results}>
               <Txt muted variant="caption" style={s.resultsText}>
@@ -199,13 +192,19 @@ export function DexScreen() {
       }
       renderItem={({ item }) => {
         const owned = discovered.has(item.id);
+        const type = speciesTypes(item.id)[0];
+        const color = type ? TYPE_COLORS[type] : C.blue;
 
         return (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${item.en}, number ${item.id}, ${owned ? 'discovered' : 'not yet discovered'}`}
             onPress={() => nav.openSpecies(item.id)}
-            style={({ pressed }) => [s.pokemon, { flex: 1 / columns }, pressed && { opacity: 0.7 }]}
+            style={({ pressed }) => [
+              s.pokemon,
+              { flex: 1 / columns, backgroundColor: owned ? color + '2A' : C.paper },
+              pressed && { opacity: 0.7, transform: [{ scale: 0.96 }] },
+            ]}
           >
             <View style={ui.between}>
               <Txt style={s.dexNumber}>#{String(item.id).padStart(3, '0')}</Txt>
@@ -214,13 +213,13 @@ export function DexScreen() {
                   <Icon name="check" size={11} color="#fff" />
                 </View>
               ) : (
-                <Icon name="lock" color="#A7B59C" size={13} />
+                <Icon name="lock" color="#8398AD" size={13} />
               )}
             </View>
             <Image
               source={speciesImage(item.id)}
-              style={[s.sprite, !owned && { opacity: 0.25 }]}
-              tintColor={owned ? undefined : '#526B50'}
+              style={[s.sprite, columns === 3 && { height: 77 }, !owned && { opacity: 0.31 }]}
+              tintColor={owned ? undefined : '#466381'}
               contentFit="contain"
               cachePolicy="memory-disk"
             />
@@ -240,6 +239,7 @@ export function BinderScreen() {
   const nav = usePokedexNav();
   const [browse, setBrowse] = useBinderBrowse();
   const [view, setView] = useBinderView();
+  const [organize, setOrganize] = useState(false);
   const { query, sort } = browse;
   const wishCount = wishesOf(trainer).length;
   const { width, fontScale } = useWindowDimensions();
@@ -287,57 +287,86 @@ export function BinderScreen() {
               <IconButton icon="plus" label="Add card" color={C.redDark} onPress={() => nav.openScan()} />
               <IconButton icon="star" label={`Wishlist (${wishCount})`} onPress={nav.openWishlist} />
             </View>
-            <Txt muted variant="caption">
-              {totalCards(trainer)} {totalCards(trainer) === 1 ? 'card' : 'cards'}
-              {duplicateCards(trainer)
-                ? ` · ${duplicateCards(trainer)} ${duplicateCards(trainer) === 1 ? 'double' : 'doubles'}`
-                : ''}
-            </Txt>
+            <View style={ui.between}>
+              <Txt muted variant="caption" style={{ flex: 1 }}>
+                {totalCards(trainer)} {totalCards(trainer) === 1 ? 'card' : 'cards'}
+                {duplicateCards(trainer)
+                  ? ` · ${duplicateCards(trainer)} ${duplicateCards(trainer) === 1 ? 'double' : 'doubles'}`
+                  : ''}
+              </Txt>
+              {sets.length > 0 && (
+                <LinkButton
+                  icon="binder"
+                  title={completeSets ? completeSets + ' sets complete' : 'My sets (' + sets.length + ')'}
+                  onPress={() => openPage('/sets')}
+                />
+              )}
+            </View>
           </View>
           {trainer.entries.length > 0 && (
             <CollectionValue entries={trainer.entries} onPress={() => openPage('/collection-value')} />
           )}
-          {sets.length > 0 && (
-            <ActionRow
-              icon="binder"
-              title="Your sets"
-              value={completeSets ? `${completeSets} complete` : `${sets.length} started`}
-              onPress={() => openPage('/sets')}
-            />
-          )}
-          <SearchBox value={query} onChange={(value) => setBrowse({ query: value })} placeholder="Search your cards" />
-          <Segmented label="Binder view" options={BINDER_VIEWS} value={view} onChange={setView} />
-          {/* Wide enough for "Needs printing first" on one line: stacked on phones, side by side on wider screens. */}
-          <ButtonRow columnWidth={220}>
-            <ChoiceMenu
-              compact
-              icon="sort"
-              label="Sort cards"
-              options={BINDER_SORTS}
-              value={sort}
-              onChange={(value) => setBrowse({ sort: value })}
-            />
-            <ControlButton
-              icon="filter"
-              title="Filter"
-              count={activeFilters}
-              accessibilityHint="Shows only favorites, doubles, a language, a kind of card or printings to confirm"
-              onPress={() => openPage('/binder-filters')}
-            />
-          </ButtonRow>
-          {priceSort && (
-            <Txt muted variant="caption">
-              Uses the lower estimate in each range. Unpriced cards appear last.
-            </Txt>
-          )}
-          {(activeFilters > 0 || query) && (
-            <View style={s.results}>
-              <Txt muted variant="caption" style={s.resultsText}>
-                {entries.length} {entries.length === 1 ? 'card' : 'cards'}
-                {browse.needsPrinting ? ' to confirm' : ' shown'}
-              </Txt>
-              <LinkButton title="Clear filters" onPress={clearFilters} />
-            </View>
+          {trainer.entries.length > 0 && (
+            <>
+              <View style={ui.row}>
+                <Segmented
+                  style={{ flex: 1 }}
+                  label="Binder view"
+                  options={BINDER_VIEWS}
+                  value={view}
+                  onChange={setView}
+                />
+                <IconButton
+                  icon={organize || query ? 'close' : 'search'}
+                  label={organize || query ? 'Close search and sorting' : 'Search, sort and filter'}
+                  onPress={() => {
+                    if (query) setBrowse({ query: '' });
+                    setOrganize(!(organize || query));
+                  }}
+                />
+              </View>
+              {(organize || !!query) && (
+                <>
+                  <SearchBox
+                    value={query}
+                    onChange={(value) => setBrowse({ query: value })}
+                    placeholder="Search your cards"
+                  />
+                  {/* Wide enough for "Needs printing first" on one line: stacked on phones, side by side on wider screens. */}
+                  <ButtonRow columnWidth={220}>
+                    <ChoiceMenu
+                      compact
+                      icon="sort"
+                      label="Sort cards"
+                      options={BINDER_SORTS}
+                      value={sort}
+                      onChange={(value) => setBrowse({ sort: value })}
+                    />
+                    <ControlButton
+                      icon="filter"
+                      title="Filter"
+                      count={activeFilters}
+                      accessibilityHint="Shows only favorites, doubles, a language, a kind of card or printings to confirm"
+                      onPress={() => openPage('/binder-filters')}
+                    />
+                  </ButtonRow>
+                </>
+              )}
+              {priceSort && (
+                <Txt muted variant="caption">
+                  Uses the lower estimate in each range. Unpriced cards appear last.
+                </Txt>
+              )}
+              {(activeFilters > 0 || query) && (
+                <View style={s.results}>
+                  <Txt muted variant="caption" style={s.resultsText}>
+                    {entries.length} {entries.length === 1 ? 'card' : 'cards'}
+                    {browse.needsPrinting ? ' to confirm' : ' shown'}
+                  </Txt>
+                  <LinkButton title="Clear filters" onPress={clearFilters} />
+                </View>
+              )}
+            </>
           )}
           {pages && entries.length > 0 && <BinderPages entries={entries} onEntry={nav.openEntry} />}
         </View>
@@ -346,8 +375,8 @@ export function BinderScreen() {
         pages && entries.length > 0 ? null : (
           <View style={s.empty}>
             <Image
-              source={require('../../assets/crafted/pokeball.png')}
-              style={{ width: 150, height: 150 }}
+              source={require('../../assets/crafted/star-album.png')}
+              style={{ width: 190, height: 190 }}
               contentFit="contain"
             />
             <Txt style={ui.subtitle}>
@@ -362,7 +391,7 @@ export function BinderScreen() {
                 ? 'Your saved cards each have a printing selected.'
                 : trainer.entries.length
                   ? 'Try a different search or clear your filters.'
-                  : 'Add your English, Japanese, Korean and Chinese cards. Your favorites and extra copies will be easy to find.'}
+                  : 'Scan one card or a whole binder page. Your favorites and doubles live here.'}
             </Txt>
             <Button
               title={trainer.entries.length ? 'Show all cards' : 'Add a card'}
@@ -421,11 +450,11 @@ const s = StyleSheet.create({
   // The count wraps beside its action; "Clear filters" stays on the first line.
   results: { flexDirection: 'row', alignItems: 'center', gap: S.md },
   resultsText: { flex: 1, minWidth: 0 },
-  section: { gap: S.sm },
-  pokemon: { paddingVertical: S.sm, paddingHorizontal: S.xs, marginBottom: S.md },
+
+  pokemon: { borderRadius: 16, padding: S.sm, marginBottom: S.md },
   dexNumber: { fontFamily: mono, fontSize: 12, lineHeight: 18, color: C.muted },
   sprite: { width: '100%', height: 108, marginVertical: S.xs },
-  ownedDot: { backgroundColor: '#679255', borderRadius: 10, padding: 3 },
+  ownedDot: { backgroundColor: '#187961', borderRadius: 10, padding: 3 },
   empty: { alignItems: 'center', justifyContent: 'center', paddingVertical: 38, gap: 12 },
   quantity: {
     position: 'absolute',

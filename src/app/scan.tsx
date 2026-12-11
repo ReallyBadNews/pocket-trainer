@@ -11,6 +11,7 @@ export default function ScanRoute() {
   return (
     <ScanScreen
       key={`${trainer.id}:${scan.visit}`}
+      startCamera={scan.startCamera}
       sessionId={scan.session}
       initialQuery={scan.query}
       captureRequest={scan.captureRequest}
