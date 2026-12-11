@@ -25,14 +25,14 @@ import { TYPE_COLORS, typeLabel, typeTextColor, type PokemonType } from '@/lib/s
 import type { Card, CardBrief } from '@/lib/model';
 
 export const C = {
-  red: '#C93240',
+  red: '#D32C41',
   redDark: '#8D2431',
   redLight: '#E95661',
-  screen: '#EDF3DD',
-  paper: '#FAFCF7',
-  ink: '#25382F',
-  muted: '#607266',
-  line: '#D2DDC8',
+  screen: '#F2F7FC',
+  paper: '#FFFFFF',
+  ink: '#152C49',
+  muted: '#506580',
+  line: '#CCDCEA',
   blue: '#57C7E8',
   gold: '#EAC55A',
   wishStar: '#B98310',
@@ -48,7 +48,7 @@ export const R = { sm: 8, md: 12, lg: 16, xl: 24, pill: 999 } as const;
 
 /** Text roles keep controls, card identity and supporting copy in a predictable hierarchy. */
 export const typeStyles = StyleSheet.create({
-  title: { fontSize: 26, lineHeight: 32, fontWeight: '700', letterSpacing: -0.5 },
+  title: { fontSize: 28, lineHeight: 34, fontWeight: '800', letterSpacing: -0.5 },
   subtitle: { fontSize: 18, lineHeight: 24, fontWeight: '600', letterSpacing: -0.2 },
   cardTitle: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
   body: { fontSize: 15, lineHeight: 22 },
@@ -738,16 +738,19 @@ export function CardCaption({ name, setName, detail }: { name: string; setName?:
 export function SearchBox({
   value,
   onChange,
+  onFocus,
   placeholder = 'Search Pokémon…',
 }: {
   value: string;
   onChange: (text: string) => void;
   placeholder?: string;
+  onFocus?: () => void;
 }) {
   return (
     <View style={ui.search}>
       <Icon name="search" size={19} color={C.muted} />
       <TextInput
+        onFocus={onFocus}
         accessibilityLabel={placeholder}
         value={value}
         onChangeText={onChange}
@@ -969,7 +972,7 @@ export const ui = StyleSheet.create({
     paddingHorizontal: S.md,
     paddingVertical: S.sm,
     borderRadius: R.md,
-    backgroundColor: '#DDE6D0',
+    backgroundColor: '#E0EBF5',
   },
   // Controls sit in `ButtonRow` columns, which have a set width, so their labels can wrap instead of running under the glyph.
   controlLabel: { flex: 1, minWidth: 0 },
@@ -1012,7 +1015,7 @@ export const ui = StyleSheet.create({
     overflow: 'hidden',
     paddingBottom: S.sm,
   },
-  segmented: { flexDirection: 'row', padding: 3, gap: 2, borderRadius: R.md, backgroundColor: '#DDE6D0' },
+  segmented: { flexDirection: 'row', padding: 3, gap: 2, borderRadius: R.md, backgroundColor: '#E0EBF5' },
   segmentedDark: { backgroundColor: '#FFFFFF1F', borderColor: '#FFFFFF33' },
   segment: {
     flex: 1,
@@ -1035,7 +1038,7 @@ export const ui = StyleSheet.create({
     minHeight: 64,
     borderBottomWidth: 1,
     borderColor: C.line,
-    backgroundColor: '#DFE8D4',
+    backgroundColor: '#E0EBF5',
   },
   cardCaption: { gap: 2, marginTop: S.sm },
   segmentSelected: { backgroundColor: C.ink },

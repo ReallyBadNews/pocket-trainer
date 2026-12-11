@@ -29,7 +29,7 @@ export type PokedexNav = {
   /** The Binder, showing only cards whose printing still needs choosing. */
   confirmPrintings: () => void;
   /** `visit` counts trips to the Scan tab; `session` also restarts after each saved card. */
-  scan: { query: string; session: number; visit: number; captureRequest: number };
+  scan: { query: string; session: number; visit: number; startCamera: boolean; captureRequest: number };
   onScanAdded: (added: AddedCards, source: 'card' | 'page') => void;
 };
 

@@ -2,15 +2,15 @@ import { needsScanRefinement, normalize, type ScanCandidate } from './catalog';
 import type { Crop, ScanResult } from './scan-types';
 
 /** Frames are sampled about once a second; each one is read on the device and then deleted. */
-export const LIVE_FRAME_GAP_MS = 350;
+export const LIVE_FRAME_GAP_MS = 160;
 
 export type LiveHint = 'looking' | 'closer' | 'steady' | 'glare';
 
 export const LIVE_HINTS: Record<LiveHint, string> = {
   looking: 'Put one card inside the frame',
   closer: 'Move closer',
-  steady: 'Hold still… reading the name and number',
-  glare: 'Tilt the card a little to get rid of shine',
+  steady: 'Hold still… I see a card!',
+  glare: 'Tilt the card to avoid glare',
 };
 
 /** Only a clear match is taken automatically; anything uncertain keeps the camera open. */

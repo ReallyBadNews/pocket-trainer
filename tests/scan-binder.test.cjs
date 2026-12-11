@@ -63,3 +63,19 @@ test('ranking garbled text from several cards stays fast enough for live frames'
     assert.ok(performance.now() - started < 400, photo.label);
   }
 });
+
+test('a damaged name inside a longer header still matches when two sets share a number', () => {
+  for (const name of ['Pikchu', 'Pikaachu', 'Pikacxu']) {
+    const topText = `Basic ${name} HP 60`;
+    const [best] = scanCandidates({ text: topText, topText, bottomText: '025/165 025/102' }, 'en');
+    assert.equal(best.card.id, 'sv03.5-025', name);
+    assert.equal(best.evidence, 'Name + card number');
+    assert.equal(best.nameScore, 70);
+  }
+});
+
+test('two wrong letters in a short name cannot confirm a card from a neighbouring footer', () => {
+  const topText = 'Basic Pxxachu HP 60';
+  const matches = scanCandidates({ text: topText, topText, bottomText: '025/165' }, 'en');
+  assert.ok(needsScanRefinement(matches));
+});
