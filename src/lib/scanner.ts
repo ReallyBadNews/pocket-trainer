@@ -15,8 +15,8 @@ import type { CameraOptics } from './live-capture';
 
 const module = requireOptionalNativeModule<{
   backCameraOptics(): Record<string, number>;
-  recognize(uri: string, language: string, words: string[], crop: number[], fromCamera: boolean): Promise<ScanResult>;
-  warmUp(language: string): Promise<boolean>;
+  recognize(uri: string, language: string, words: string[], crop: number[], fromCamera?: boolean): Promise<ScanResult>;
+  warmUp?(language: string): Promise<boolean>;
   refine(uri: string, language: string, words: string[]): Promise<ScanText>;
   compare(uri: string, urls: string[]): Promise<number[]>;
 }>('CardScanner');
@@ -58,12 +58,17 @@ export async function recognizeCard(
     );
 
   // Auto-detect reads without a vocabulary; the follow-up pass uses the detected language's names.
-  return module.recognize(uri, language, language === 'auto' ? [] : recognitionWords(language), crop ?? [], fromCamera);
+  const words = language === 'auto' ? [] : recognitionWords(language);
+
+  // Development clients built before warmUp also predate the camera-only crop parameter.
+  if (!module.warmUp) return module.recognize(uri, language, words, crop ?? []);
+
+  return module.recognize(uri, language, words, crop ?? [], fromCamera);
 }
 
 /** Load text recognition while the camera opens, so the first frame isn't seconds slow. Never fails. */
 export function warmUpRecognition(language: ScanLanguage) {
-  module?.warmUp(language).catch(() => {});
+  module?.warmUp?.(language).catch(() => {});
 }
 
 export async function compareCardArtwork(uri: string, candidates: ScanCandidate[]): Promise<ScanCandidate[]> {

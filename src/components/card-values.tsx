@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View, type TextStyle } from 'react-native';
 import { C, Icon, R, S, Txt, pressFx, tick } from './pokedex-ui';
@@ -242,25 +243,35 @@ export function CollectionValue({ entries, onPress }: { entries: Entry[]; onPres
     .join(' · ');
 
   return (
-    <ValueReadout
-      label="Collection value"
-      onPress={onPress}
-      accessibilityHint="Opens your most valuable cards and how the total is worked out"
-      accessibilityLabel={`Collection value, ${value.priced ? `about ${usd(value.low)}` : updating ? 'looking up prices' : 'not priced yet'}. ${status}`}
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Collection value, ${value.priced ? usd(value.low) : 'not priced yet'}. ${status}`}
+      onPress={() => {
+        tick();
+        onPress();
+      }}
+      style={(state) => [s.readout, pressFx(state)]}
     >
-      {value.priced ? (
-        <Txt variant="readout" style={s.total}>
-          {usd(value.low)}
+      <Image
+        source={require('../../assets/crafted/star-album.png')}
+        style={{ width: 72, height: 72 }}
+        contentFit="contain"
+      />
+      <View style={s.readoutText}>
+        <Txt variant="label">Collection value</Txt>
+        {value.priced ? (
+          <Txt variant="readout" style={s.amount}>
+            {usd(value.low)}
+          </Txt>
+        ) : (
+          <Txt muted>{updating ? 'Looking up prices…' : 'Not priced yet'}</Txt>
+        )}
+        <Txt muted variant="caption">
+          {status}
         </Txt>
-      ) : (
-        <Txt muted style={s.emptyAmount}>
-          {updating ? 'Looking up prices…' : 'Not priced yet'}
-        </Txt>
-      )}
-      <Txt muted variant="caption">
-        {status}
-      </Txt>
-    </ValueReadout>
+      </View>
+      <Icon name="chevron" color={C.muted} size={16} />
+    </Pressable>
   );
 }
 
@@ -325,9 +336,9 @@ const s = StyleSheet.create({
     gap: S.md,
     paddingVertical: S.md,
     borderRadius: R.md,
-    backgroundColor: '#DFE9CE',
+    backgroundColor: '#E1EDF8',
     borderWidth: 1,
-    borderColor: '#C9D8B5',
+    borderColor: C.line,
     paddingHorizontal: S.lg,
   },
   readoutText: { flex: 1, minWidth: 0, gap: 2 },
@@ -337,7 +348,6 @@ const s = StyleSheet.create({
   strut: { width: 0, opacity: 0 },
   rangeEnd: { flexDirection: 'row', alignItems: 'baseline', gap: 4, maxWidth: '100%' },
   amount: { color: C.ink, fontSize: 28, lineHeight: 34, fontWeight: '700', letterSpacing: -0.5, ...tabular },
-  total: { color: C.ink, fontSize: 32, lineHeight: 38, fontWeight: '700', letterSpacing: -0.6, ...tabular },
   tagAmount: {
     color: C.ink,
     fontSize: 17,

@@ -138,6 +138,12 @@ const promoKey = (printed: string) => {
   return code && digits ? `${code}${Number(digits)}` : undefined;
 };
 
+const canonicalNumber = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/\s+/g, '')
+    .replace(/^0+(?=\d)/, '');
+
 const searchable = allCards.map((card) => {
   const set = setForCard(card);
   const promo = set && promoNumber(card.language, set, card.localId);
@@ -147,6 +153,7 @@ const searchable = allCards.map((card) => {
     name: normalize(card.name),
     id: normalize(card.id),
     number: normalize(card.localId),
+    scanNumber: canonicalNumber(card.localId),
     collector: normalize(promo ?? `${card.localId}/${collectorTotal(card.localId, set?.cardCount.official ?? 0)}`),
     promo: promo && promoKey(promo),
     set: normalize(set?.name ?? ''),
@@ -228,12 +235,6 @@ const scanWords = new Map(
 
 export const recognitionWords = (language: Language) => scanWords.get(language) ?? [];
 
-const canonicalNumber = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/\s+/g, '')
-    .replace(/^0+(?=\d)/, '');
-
 const LATIN: Record<string, string> = Object.fromEntries(
   [...'АВЕКМНОРСТХУ']
     .map((c, i) => [c, 'ABEKMHOPCTXY'[i]])
@@ -292,21 +293,27 @@ const numberFromOCR = (s: string) => {
 const baseName = (s: string, printed: string) =>
   (/^M\s/.test(printed) ? s.slice(1) : s.replace(/^(?:mega|メガ)/, '')).replace(/(?:vmax|vstar|ex|gx|lvx|v)$/, '');
 
-function editDistance(a: string, b: string, max: number): number {
-  if (Math.abs(a.length - b.length) > max) return max + 1;
-  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+/** Substring Levenshtein distance. A free prefix and the cheapest final
+ * column cover every possible start and end in one pass over this line. */
+function nearSubstring(name: string, line: string, max: number) {
+  const row = new Uint8Array(line.length + 1);
 
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
+  for (let i = 1; i <= name.length; i++) {
+    let diagonal = row[0];
+    row[0] = i;
+    let best = i;
 
-    for (let j = 1; j <= b.length; j++)
-      next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + Number(a[i - 1] !== b[j - 1]));
+    for (let j = 1; j <= line.length; j++) {
+      const above = row[j];
+      row[j] = Math.min(above + 1, row[j - 1] + 1, diagonal + Number(name[i - 1] !== line[j - 1]));
+      diagonal = above;
+      best = Math.min(best, row[j]);
+    }
 
-    if (Math.min(...next) > max) return max + 1;
-    row = next;
+    if (best > max) return false;
   }
 
-  return row[b.length];
+  return true;
 }
 
 type HeaderLine = { line: string; pairs: Set<string> };
@@ -322,6 +329,8 @@ function fuzzyHeader(name: string, lines: HeaderLine[], language: Language): boo
   const needed = name.length - 1 - 2 * max;
 
   return lines.some(({ line, pairs }) => {
+    if (line.length < name.length - max) return false;
+
     if (needed > 0) {
       let kept = 0;
 
@@ -332,13 +341,7 @@ function fuzzyHeader(name: string, lines: HeaderLine[], language: Language): boo
 
     if ([...name].filter((c) => !line.includes(c)).length > max) return false;
 
-    for (let length = name.length - max; length <= name.length + max; length++) {
-      for (let start = 0; start <= line.length - length; start++) {
-        if (editDistance(name, line.slice(start, start + length), max) <= max) return true;
-      }
-    }
-
-    return false;
+    return nearSubstring(name, line, max);
   });
 }
 
@@ -445,7 +448,7 @@ export function scanCandidates(
     let score = n.length >= minNameLength && top.includes(n) ? 110 + Math.min(n.length, 20) : 0;
 
     if (!score && base.length >= minNameLength && top.includes(base)) score = 90;
-    const partners = name.split(/[&＆]/).map((part) => baseName(normalize(part), part));
+    const partners = /[&＆]/.test(name) ? name.split(/[&＆]/).map((part) => baseName(normalize(part), part)) : [];
 
     if (!score && partners.length > 1 && partners.every((part) => part.length >= 2 && top.includes(part))) score = 130;
 
@@ -462,56 +465,65 @@ export function scanCandidates(
     nameScores.set(n, score);
   }
 
-  const ranked = searchable
-    .flatMap((c): ScanCandidate[] => {
-      if (c.card.language !== language || !matchesCardFilter(c.card, filter)) return [];
-      const nameScore = nameScores.get(c.name) ?? 0;
-      const set = setForCard(c.card);
-      const matchingNumbers = fractions.filter((f) => f[0] === canonicalNumber(c.card.localId));
-      // A printed promo code names the set and number together, like a set code beside a fraction.
-      const promoMatch = !!c.promo && promos.has(c.promo);
-      const numberMatch = matchingNumbers.length > 0 || promoMatch;
-      const totalMatch = promoMatch || matchingNumbers.some((f) => Number(f[1]) === set?.cardCount.official);
+  // A card can only score with a strong name or a printed number. Index the
+  // handful of OCR fractions once and skip unrelated sets before testing codes.
+  const byNumber = new Map<string, Set<number>>();
 
-      const codeMatch =
-        printedCode(c.card.id.slice(0, c.card.id.lastIndexOf('-')), 'i').test(bottom) ||
+  for (const [number, total] of fractions) {
+    const sizes = byNumber.get(number) ?? new Set<number>();
+    sizes.add(Number(total));
+    byNumber.set(number, sizes);
+  }
+
+  const ranked: ScanCandidate[] = [];
+
+  for (const c of searchable) {
+    if (c.card.language !== language) continue;
+    const nameScore = nameScores.get(c.name) ?? 0;
+    const sizes = byNumber.get(c.scanNumber);
+    const promoMatch = !!c.promo && promos.has(c.promo);
+    const numberMatch = !!sizes || promoMatch;
+
+    if (nameScore < 60 && !numberMatch) continue;
+
+    if (!matchesCardFilter(c.card, filter)) continue;
+    const set = setForCard(c.card);
+    const totalMatch = promoMatch || (!!set && !!sizes?.has(set.cardCount.official));
+
+    const codeMatch =
+      !!sizes &&
+      (printedCode(c.card.id.slice(0, c.card.id.lastIndexOf('-')), 'i').test(bottom) ||
         // English cards print an uppercase abbreviation, often joined to EN: 30C EN, MEGEN.
-        (!!set?.abbreviation && printedCode(set.abbreviation.split(':')[0], '', '(?:EN)?').test(bottom));
+        (!!set?.abbreviation && printedCode(set.abbreviation.split(':')[0], '', '(?:EN)?').test(bottom)));
 
-      // A promo code is short, so it pins the printing only beside a name that agrees.
-      const exactPrinting = (promoMatch && nameScore >= 60) || (codeMatch && matchingNumbers.length > 0);
-      const categoryBonus = hint !== 'all' ? (matchesCardFilter(c.card, hint) ? 45 : -70) : 0;
+    // A promo code is short, so it pins the printing only beside a name that agrees.
+    const exactPrinting = (promoMatch && nameScore >= 60) || codeMatch;
+    const categoryBonus = hint !== 'all' ? (matchesCardFilter(c.card, hint) ? 45 : -70) : 0;
 
-      // A set size read anywhere, even beside a misread number (039/192 and 029/198), favors that set's printing.
-      const sizeHint =
-        nameScore >= 60 && !totalMatch && !!set?.cardCount.official && totals.has(set.cardCount.official);
+    // A set size read anywhere, even beside a misread number (039/192 and 029/198), favors that set's printing.
+    const sizeHint = nameScore >= 60 && !totalMatch && !!set?.cardCount.official && totals.has(set.cardCount.official);
 
-      let score =
-        categoryBonus +
-        nameScore +
-        (numberMatch ? (totalMatch ? 150 : 65) : 0) +
-        (exactPrinting ? 160 : 0) +
-        (sizeHint ? 20 : 0);
+    const score =
+      categoryBonus +
+      nameScore +
+      (numberMatch ? (totalMatch ? 150 : 65) : 0) +
+      (exactPrinting ? 160 : 0) +
+      (sizeHint ? 20 : 0);
 
-      // Bare ENERGY is a category clue, not an exact card name.
-      if (hint === 'energy' && !numberMatch && nameScore < 60) score = 0;
+    const evidence = exactPrinting
+      ? 'Set code + card number'
+      : nameScore >= 60 && numberMatch
+        ? 'Name + card number'
+        : totalMatch
+          ? 'Card number + set size'
+          : nameScore >= 60
+            ? 'Name match · check the number'
+            : 'Card number · check the picture';
 
-      // A clear header should beat another Pokémon mentioned in an attack or evolution line.
-      if (nameScore < 60 && !numberMatch) score = 0;
+    if (score >= 60) ranked.push({ card: c.card, score, evidence, exactPrinting, nameScore });
+  }
 
-      const evidence = exactPrinting
-        ? 'Set code + card number'
-        : nameScore >= 60 && numberMatch
-          ? 'Name + card number'
-          : totalMatch
-            ? 'Card number + set size'
-            : nameScore >= 60
-              ? 'Name match · check the number'
-              : 'Card number · check the picture';
-
-      return score >= 60 ? [{ card: c.card, score, evidence, exactPrinting, nameScore }] : [];
-    })
-    .sort((a, b) => b.score - a.score || Number(!!b.card.image) - Number(!!a.card.image));
+  ranked.sort((a, b) => b.score - a.score || Number(!!b.card.image) - Number(!!a.card.image));
 
   const threshold = ranked[0]?.score >= 240 ? ranked[0].score - 80 : 60;
 

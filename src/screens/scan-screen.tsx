@@ -1,4 +1,12 @@
-import Animated from 'react-native-reanimated';
+import { FieldGuide } from '@/components/field-guide';
+import * as Device from 'expo-device';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  useReducedMotion,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 import { useChromeScroll } from '@/components/scroll-chrome';
 import { ZoomablePhoto } from '@/components/zoomable-photo';
 import { Image } from 'expo-image';
@@ -6,6 +14,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -24,6 +33,7 @@ import {
   ChoiceMenu,
   ErrorNotice,
   Icon,
+  IconButton,
   LinkButton,
   R,
   S,
@@ -59,7 +69,7 @@ import { PageScan } from './page-scan';
 import { Sheet } from '@/components/sheet';
 import { LiveCamera, SCAN_MODES, type LiveMatch, type LivePhoto } from '@/components/live-camera';
 
-const MATCH_NOTE = 'Do the picture and bottom number match? Tap your card.';
+const MATCH_NOTE = 'Match the picture and bottom number.';
 
 const OOPS = "Oops! That didn't work. Try again.";
 
@@ -67,6 +77,7 @@ type ScanScreenProps = {
   onCard: (card: CardBrief, draft?: Card) => void;
   onAdded: (added: AddedCards, source: 'card' | 'page') => void;
   captureRequest: number;
+  startCamera: boolean;
   initialQuery?: string;
   sessionId: number;
 };
@@ -103,6 +114,7 @@ function ScanSession({
   onCard,
   onAdded,
   captureRequest,
+  startCamera,
   initialQuery = '',
   autoLanguage,
   setAutoLanguage,
@@ -117,7 +129,8 @@ function ScanSession({
   const [mode, setMode] = useState<'card' | 'page'>('card');
   const [quickDismissed, setQuickDismissed] = useState(false);
   const [quickBusy, setQuickBusy] = useState(false);
-  const [liveOpen, setLiveOpen] = useState(false);
+  const [liveOpen, setLiveOpen] = useState(startCamera && Device.isDevice && Platform.OS === 'ios' && canRecognize);
+  const [searching, setSearching] = useState(false);
   // A page photo taken after switching modes inside the card camera, for the page reader.
   const [pagePhoto, setPagePhoto] = useState<LivePhoto | null>(null);
   const [manual, setManual] = useState(false);
@@ -157,6 +170,7 @@ function ScanSession({
   const sure =
     mode === 'card' &&
     !quickDismissed &&
+    !searching &&
     !query.trim() &&
     !browsing &&
     !busy &&
@@ -167,6 +181,11 @@ function ScanSession({
       : null;
 
   const sureQuantity = sure ? cardQuantity(trainer, sure) : 0;
+
+  // Start the same cached details request while the trainer checks the picture.
+  useEffect(() => {
+    if (sure && !sureQuantity) void fetchCard(sure).catch(() => {});
+  }, [sure, sureQuantity]);
 
   const results = useMemo(
     () =>
@@ -278,7 +297,7 @@ function ScanSession({
     if (original) void runScan(original.uri, next, manualCrop, original.fromCamera);
   }
 
-  async function takePhoto(library = false, system = false) {
+  async function takePhoto(library = false, system = false, page?: LivePhoto['page']) {
     if (busyRef.current) return;
 
     if (!library && !system && Platform.OS !== 'web') {
@@ -313,6 +332,13 @@ function ScanSession({
 
       if (result.canceled || !alive.current) return;
       const asset = result.assets[0];
+
+      if (page) {
+        acceptLive({ uri: asset.uri, width: asset.width, height: asset.height, page });
+
+        return;
+      }
+
       setOriginal({ uri: asset.uri, width: asset.width, height: asset.height });
       setPhoto(asset.uri);
       setManualCrop(undefined);
@@ -352,6 +378,8 @@ function ScanSession({
 
     if (next.page) {
       ++generation.current;
+      busyRef.current = false;
+      setBusy(false);
       setImproving('done');
       setPagePhoto(next);
       setMode('page');
@@ -359,13 +387,14 @@ function ScanSession({
       return;
     }
 
-    setOriginal({ ...next, fromCamera: true });
+    const fromCamera = !next.library;
+    setOriginal({ ...next, fromCamera });
     setPhoto(next.uri);
     setManualCrop(undefined);
     setCrop(fullCrop);
 
     if (!match) {
-      void runScan(next.uri, scanLanguage, undefined, true);
+      void runScan(next.uri, scanLanguage, undefined, fromCamera);
 
       return;
     }
@@ -423,44 +452,56 @@ function ScanSession({
     }
   }
 
-  // "Is this your card?" asks one question, so the scan controls step aside until it's answered; "No, it's not"
-  // brings them back. Its number line already shows the card's language.
-  const intro = sure ? null : (
-    <>
-      <View>
+  // Keep capture controls out of the way while searching or confirming a match.
+  const finding = searching || !!query.trim() || browsing;
+
+  const languageChoice = (
+    <ChoiceMenu<ScanLanguage>
+      compact
+      disabled={busy || quickBusy}
+      label="Card language"
+      options={[{ id: 'auto', label: 'Auto-detect' }, ...LANGUAGES.map((id) => ({ id, label: LANGUAGE_LABELS[id] }))]}
+      value={scanLanguage}
+      onChange={changeLanguage}
+    />
+  );
+
+  function clearPhoto() {
+    ++generation.current;
+    lastScan.current = null;
+    setPhoto(null);
+    setOriginal(null);
+    setSuggested([]);
+    setDetected(null);
+    setManualCrop(undefined);
+    setEnergyHint(false);
+    setImproving('done');
+    setNote(null);
+    setError(null);
+    setTypeFilter('all');
+  }
+
+  const intro =
+    sure || (mode === 'card' && (finding || photo)) ? null : (
+      <>
         <Txt accessibilityRole="header" variant="title">
           Scan cards
         </Txt>
-        <Txt muted variant="caption">
-          Capture a card or find it by name.
-        </Txt>
-      </View>
-      <Segmented
-        label="What are you scanning?"
-        options={SCAN_MODES}
-        value={mode}
-        onChange={(id) => {
-          if (busy) return;
-          ++generation.current;
-          setImproving('done');
-          setPagePhoto(null);
-          setMode(id);
-        }}
-      />
-      <ChoiceMenu<ScanLanguage>
-        disabled={busy || quickBusy}
-        label="Card language"
-        options={[{ id: 'auto', label: 'Auto-detect' }, ...LANGUAGES.map((id) => ({ id, label: LANGUAGE_LABELS[id] }))]}
-        value={scanLanguage}
-        onChange={changeLanguage}
-      />
-      {detected && photo && autoLanguage && (
-        <Txt muted variant="caption">
-          Detected: {LANGUAGE_LABELS[detected]}
-        </Txt>
-      )}
-    </>
-  );
+        <Segmented
+          label="What are you scanning?"
+          options={SCAN_MODES}
+          value={mode}
+          onChange={(id) => {
+            if (busy) return;
+            ++generation.current;
+            setImproving('done');
+            setPagePhoto(null);
+            setMode(id);
+          }}
+        />
+        {mode === 'page' && languageChoice}
+      </>
+    );
 
   if (mode === 'page')
     return (
@@ -521,7 +562,7 @@ function ScanSession({
           language={scanLanguage}
           onCapture={acceptLive}
           onFallback={() => leaveLive(() => takePhoto(false, true))}
-          onLibrary={() => leaveLive(() => takePhoto(true))}
+          onLibrary={(page) => leaveLive(() => takePhoto(true, false, page))}
           onClose={() => setLiveOpen(false)}
         />
       )}
@@ -539,13 +580,22 @@ function ScanSession({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
         ListHeaderComponent={
-          <View style={{ gap: 16, marginBottom: 16 }}>
+          <View style={{ gap: S.md, marginBottom: 16 }}>
             {intro}
             {sure && (
               <View accessibilityLiveRegion="polite" style={s.quick}>
-                <Txt muted style={{ textAlign: 'center' }}>
-                  Is this your card?
-                </Txt>
+                <View style={ui.between}>
+                  <Txt variant="subtitle" style={{ flex: 1 }}>
+                    Is this your card?
+                  </Txt>
+                  <IconButton
+                    icon="close"
+                    label="Discard scan"
+                    onPress={() => {
+                      if (!quickBusy) clearPhoto();
+                    }}
+                  />
+                </View>
                 <View>
                   <CardArt card={sure} high style={[s.quickArt, fontScale > 1.15 && { width: 150 }]} />
                   {photo && (
@@ -579,7 +629,7 @@ function ScanSession({
                 <ButtonRow>
                   <Button
                     size="medium"
-                    title="No, it's not"
+                    title="Other matches"
                     secondary
                     disabled={quickBusy}
                     onPress={() => setQuickDismissed(true)}
@@ -597,11 +647,16 @@ function ScanSession({
                 </ButtonRow>
               </View>
             )}
-            {!sure && (
+            {!sure && !finding && (
               <>
                 {photo ? (
                   <View>
-                    <View style={s.capture}>
+                    <View style={[s.capture, !busy && { minHeight: 100, padding: 6 }]}>
+                      {!busy && (
+                        <View style={{ position: 'absolute', top: 6, right: 6, zIndex: 1 }}>
+                          <IconButton round dark icon="close" label="Discard scan" onPress={clearPhoto} />
+                        </View>
+                      )}
                       <ZoomablePhoto
                         dark
                         key={photo}
@@ -613,7 +668,7 @@ function ScanSession({
                       >
                         <Image
                           source={photo}
-                          style={{ height: 195, width: 150 }}
+                          style={{ height: busy ? 195 : 98, width: 150 }}
                           contentFit="contain"
                           accessibilityLabel="Your card photo"
                           onLoad={({ source }) =>
@@ -621,12 +676,7 @@ function ScanSession({
                           }
                         />
                       </ZoomablePhoto>
-                      {busy && (
-                        <View style={s.reading}>
-                          <ActivityIndicator color="white" />
-                          <Txt style={{ color: 'white' }}>Reading the name and number…</Txt>
-                        </View>
-                      )}
+                      {busy && <ReadingPhoto />}
                     </View>
                     {/* Fixes for this photo sit on it as quiet links, so they never compete with the camera. */}
                     {original && canRecognize && (
@@ -650,32 +700,19 @@ function ScanSession({
                     )}
                   </View>
                 ) : (
-                  <View style={s.captureGuide}>
-                    <Icon name="scan" size={34} color={C.muted} />
-                    <Txt muted variant="caption" style={{ textAlign: 'center' }}>
-                      Keep the whole card and bottom number in view.
-                    </Txt>
-                  </View>
+                  <FieldGuide mode="card" />
                 )}
-                <Button
-                  title={photo ? 'Retake photo' : 'Open camera'}
-                  icon="camera"
-                  onPress={() => takePhoto()}
-                  busy={busy}
-                />
-                {/* Other ways to add a card open their own sheet, so they are navigation rows rather than more buttons. */}
-                <View>
-                  <ActionRow icon="photo" title="Pick from Photos" disabled={busy} onPress={() => takePhoto(true)} />
-                  <ActionRow
-                    icon="plus"
-                    title="Type in a card"
+                <ButtonRow>
+                  <Button title={photo ? 'Retake' : 'Camera'} icon="camera" onPress={() => takePhoto()} busy={busy} />
+                  <Button
+                    title="Photos"
+                    icon="photo"
+                    secondary
+                    style={{ backgroundColor: '#DFEBF7' }}
                     disabled={busy}
-                    onPress={() => {
-                      setManualLanguage(language);
-                      setManual(true);
-                    }}
+                    onPress={() => takePhoto(true)}
                   />
-                </View>
+                </ButtonRow>
               </>
             )}
             {improving !== 'done' && (
@@ -689,25 +726,69 @@ function ScanSession({
               </View>
             )}
             <ErrorNotice text={error} />
-            {note && !sure && (
+            {note && !sure && !finding && (
               <View style={s.note}>
                 <Txt style={{ fontSize: 14 }}>{note}</Txt>
               </View>
             )}
-            <View style={{ gap: S.sm }}>
-              <Txt accessibilityRole="header" variant="subtitle">
-                {sure ? 'Or search for it' : 'Find a card'}
-              </Txt>
-              <SearchBox value={query} onChange={setQuery} placeholder="Pokémon name or card number" />
-              <ChoiceMenu
-                disabled={busy || quickBusy}
-                label="Card kind"
-                options={CARD_FILTERS}
-                value={typeFilter}
-                onChange={changeType}
-              />
-            </View>
-            {(typeFilter === 'energy' || energyHint) && (
+            {!sure && (
+              <View style={{ gap: S.sm }}>
+                {finding && (
+                  <View style={ui.between}>
+                    <Txt accessibilityRole="header" variant="subtitle" style={{ flex: 1 }}>
+                      Find a card
+                    </Txt>
+                    <LinkButton
+                      title="Done"
+                      onPress={() => {
+                        Keyboard.dismiss();
+                        setSearching(false);
+                        setQuery('');
+
+                        if (typeFilter !== 'all') changeType('all');
+                      }}
+                    />
+                  </View>
+                )}
+                <SearchBox
+                  value={query}
+                  onChange={setQuery}
+                  onFocus={() => {
+                    setQuickDismissed(true);
+                    setSearching(true);
+                  }}
+                  placeholder="Pokémon name or card number"
+                />
+                <ButtonRow>
+                  {languageChoice}
+                  <ChoiceMenu
+                    compact
+                    disabled={busy || quickBusy}
+                    label="Card kind"
+                    options={CARD_FILTERS}
+                    value={typeFilter}
+                    onChange={changeType}
+                  />
+                </ButtonRow>
+                {detected && photo && autoLanguage && (
+                  <Txt muted variant="caption">
+                    Detected {LANGUAGE_LABELS[detected]}
+                  </Txt>
+                )}
+                {!results.length && (
+                  <ActionRow
+                    icon="plus"
+                    title="Type in a card"
+                    disabled={busy}
+                    onPress={() => {
+                      setManualLanguage(language);
+                      setManual(true);
+                    }}
+                  />
+                )}
+              </View>
+            )}
+            {!sure && (typeFilter === 'energy' || energyHint) && (
               <View style={s.note}>
                 <Txt variant="label">An Energy card with just a symbol?</Txt>
                 <Txt muted variant="caption">
@@ -837,6 +918,27 @@ function ScanSession({
   );
 }
 
+function ReadingPhoto() {
+  const reduced = useReducedMotion();
+  const position = useSharedValue(0);
+  useEffect(() => {
+    if (!reduced) position.set(withRepeat(withTiming(1, { duration: 950 }), -1, true));
+  }, [position, reduced]);
+  const line = useAnimatedStyle(() => ({ transform: [{ translateY: position.get() * 170 }] }));
+
+  return (
+    <View style={s.reading} accessibilityLiveRegion="polite">
+      {!reduced && <Animated.View style={[s.beam, line]} />}
+      <View style={s.readingLabel}>
+        <ActivityIndicator color="white" />
+        <Txt variant="label" style={{ color: 'white', flexShrink: 1 }}>
+          Reading your card…
+        </Txt>
+      </View>
+    </View>
+  );
+}
+
 const scanCardMetadata = (card: CardBrief) =>
   `${setForCard(card)?.name ?? card.id} · #${printedNumber(card)} · ${LANGUAGE_CODES[card.language]}`.replaceAll(
     ' · ',
@@ -886,7 +988,7 @@ const s = StyleSheet.create({
   yoursLabel: { fontSize: 10, lineHeight: 14, fontWeight: '800' },
   capture: {
     minHeight: 215,
-    backgroundColor: '#2C4037',
+    backgroundColor: C.ink,
     borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
@@ -894,20 +996,40 @@ const s = StyleSheet.create({
     gap: 2,
     overflow: 'hidden',
   },
-  captureGuide: { alignItems: 'center', justifyContent: 'center', gap: S.sm, paddingVertical: S.md },
+
   photoActions: { flexDirection: 'row', gap: S.xl },
   locked: { opacity: 0.45, pointerEvents: 'none' },
   manualContent: { padding: S.xl, gap: S.md, paddingBottom: S.xxl },
   reading: {
     position: 'absolute',
     inset: 0,
-    backgroundColor: '#20392BE8',
-    justifyContent: 'center',
+    justifyContent: 'flex-end',
     alignItems: 'center',
-    gap: 10,
+    padding: 12,
+  },
+  beam: {
+    position: 'absolute',
+    top: 26,
+    width: 150,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: '#8DF9FF',
+    shadowColor: '#38E3FD',
+    shadowRadius: 7,
+    shadowOpacity: 1,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  readingLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: '#10233EF5',
   },
   tip: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  note: { padding: S.md, backgroundColor: '#DEE8D1', borderRadius: R.md, gap: S.xs },
+  note: { padding: S.md, backgroundColor: '#DFEBF7', borderRadius: R.md, gap: S.xs },
   resultArt: { width: 90, alignSelf: 'flex-start' },
   resultDetails: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: S.sm },
   result: {

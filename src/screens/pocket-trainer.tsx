@@ -62,6 +62,7 @@ export function PokedexShell() {
 
   const [wishlistOpen, setWishlistOpen] = useState(false);
   const [undo, setUndo] = useState<AddedCards | null>(null);
+  const [startCamera, setStartCamera] = useState(false);
   const [captureRequest, setCaptureRequest] = useState(0);
   const [quizOpen, setQuizOpen] = useState(false);
   const [scanQuery, setScanQuery] = useState('');
@@ -87,6 +88,7 @@ export function PokedexShell() {
   useEffect(() => {
     if (shownTrainer.current === trainer.id) return;
     shownTrainer.current = trainer.id;
+    setStartCamera(false);
     setScanQuery('');
     setScanSession((session) => session + 1);
 
@@ -101,7 +103,8 @@ export function PokedexShell() {
     } else switchTab(name, { resetOnFocus: true });
   }
 
-  function startScan(query = '') {
+  function startScan(query = '', camera = false) {
+    setStartCamera(camera);
     setScanQuery(query);
     setScanSession((session) => session + 1);
   }
@@ -162,7 +165,7 @@ export function PokedexShell() {
       showOnlyNeedsPrinting(trainer.id);
       goToTab('binder');
     },
-    scan: { query: scanQuery, session: scanSession, visit: scanVisit, captureRequest },
+    scan: { query: scanQuery, session: scanSession, visit: scanVisit, startCamera, captureRequest },
     onScanAdded: celebrate,
   };
 
@@ -373,7 +376,7 @@ export function PokedexShell() {
                   }}
                   onSwitch={() => {
                     if (item.name !== 'scan') return;
-                    startScan();
+                    startScan('', true);
                     setScanVisit((visit) => visit + 1);
                   }}
                 />
@@ -587,12 +590,12 @@ const s = StyleSheet.create({
     paddingHorizontal: 18,
     justifyContent: 'space-between',
     borderBottomWidth: 1,
-    borderBottomColor: '#CBD6BE',
-    backgroundColor: '#DDE5D4',
+    borderBottomColor: '#C2D6E7',
+    backgroundColor: '#DFEBF6',
   },
-  brand: { fontWeight: '900', fontSize: 11, lineHeight: 17, color: '#6B7B64', letterSpacing: 2 },
+  brand: { fontWeight: '900', fontSize: 11, lineHeight: 17, color: '#425D7B', letterSpacing: 2 },
   speaker: { flexDirection: 'row', gap: 3 },
-  speakerLine: { width: 3, height: 9, borderRadius: 2, backgroundColor: '#A5B299' },
+  speakerLine: { width: 3, height: 9, borderRadius: 2, backgroundColor: '#93AAC3' },
   power: { height: 6, width: 6, borderRadius: 5, backgroundColor: '#6DAB63' },
   nav: { flexShrink: 0, flexDirection: 'row', paddingHorizontal: 16, paddingTop: 8 },
   navItem: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 63, gap: 1 },
