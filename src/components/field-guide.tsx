@@ -14,7 +14,7 @@ import { Icon, Txt, tick } from './pokedex-ui';
 
 const tips = {
   card: [
-    'Fit all four corners in the frame. I’ll snap it!',
+    'Fit all four corners in the frame and hold steady.',
     'Tilt shiny cards a little to dodge glare.',
     'Keep the tiny number at the bottom in view.',
     'Try a dark table so the edges stand out.',

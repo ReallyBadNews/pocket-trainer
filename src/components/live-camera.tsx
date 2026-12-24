@@ -3,7 +3,7 @@ import * as Device from 'expo-device';
 import { File } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, AppState, Linking, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, C, Icon, IconButton, pressFx, S, Segmented, Txt, tick } from '@/components/pokedex-ui';
 import { scanCandidates, type ScanCandidate } from '@/lib/catalog';
@@ -77,7 +77,7 @@ export function LiveCamera({
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const camera = useRef<CameraView>(null);
-  const [permission, requestPermission] = useCameraPermissions();
+  const [permission, requestPermission, getPermission] = useCameraPermissions();
   const [toolbarHeight, setToolbarHeight] = useState(0);
   const [controlsHeight, setControlsHeight] = useState(0);
   const [mode, setMode] = useState(initialMode);
@@ -116,6 +116,16 @@ export function LiveCamera({
   useEffect(() => {
     askForCamera();
   }, [permission?.granted]);
+
+  useEffect(() => {
+    if (!Device.isDevice) return;
+
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void getPermission();
+    });
+
+    return () => subscription.remove();
+  }, [getPermission]);
 
   // Text recognition loads its models on first use; start that while the camera opens, not on the first frame.
   useEffect(() => {
