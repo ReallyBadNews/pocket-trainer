@@ -23,3 +23,11 @@ export async function compareCardArtwork(_uri: string, candidates: import('./cat
 export async function refineCard(_uri: string, _language: Language): Promise<import('./catalog').ScanText> {
   throw new Error('Detailed reading is available in the installed app.');
 }
+
+export async function identifyFigure(_uri: string, _crop?: Crop): Promise<import('./scanner').FigureRead> {
+  throw new Error('Figure scanning is available in the installed iPhone/iPad app.');
+}
+
+export const warmUpFigures = async () => false;
+
+export const closeFigures = () => {};

@@ -627,6 +627,7 @@ export function Segmented<T extends string>({
             }}
             style={(state) => [
               ui.segment,
+              !option.icon && { paddingHorizontal: S.xs },
               selected && (dark ? ui.segmentSelectedDark : ui.segmentSelected),
               !selected && pressFx(state),
             ]}

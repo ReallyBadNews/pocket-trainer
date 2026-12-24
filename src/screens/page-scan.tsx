@@ -55,6 +55,7 @@ export function PageScan({
   captureRequest,
   livePhoto,
   onCardPhoto,
+  onFigure,
   onAdded,
 }: {
   header: ReactNode;
@@ -64,6 +65,8 @@ export function PageScan({
   livePhoto?: LivePhoto | null;
   /** The camera was switched to one card before its photo was taken. */
   onCardPhoto: (photo: LivePhoto, match?: LiveMatch) => void;
+  /** The camera was switched to figures, which have a scanner of their own. */
+  onFigure: () => void;
   onAdded: (added: AddedCards) => void;
 }) {
   const scroll = useChromeScroll();
@@ -398,6 +401,7 @@ export function PageScan({
             onCapture={acceptLive}
             onFallback={() => leaveLive(() => takePhoto(false, true))}
             onLibrary={(page) => leaveLive(() => takePhoto(true, false, page ?? null))}
+            onFigure={() => leaveLive(onFigure)}
             onClose={() => setLiveOpen(false)}
           />
         )}

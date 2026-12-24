@@ -21,6 +21,7 @@ The browser preview supports catalog search, card review, collecting, favorites,
 - On a physical iPhone or iPad with the scanner installed, the Scan tab opens a live viewfinder with a card-shaped guide and a flashlight button. It reads frames on the device and takes the picture by itself once a card is clearly recognized; the shutter button works any time, and binder pages get a pocket grid guide. A One card / Binder page switch (with the pocket count) sits at the top of the viewfinder. Focus is continuous, and the camera zooms in just enough that a card filling the guide is still beyond the lens's close-focus limit. The regular camera remains as a fallback.
 - Close the camera to choose Photos, search by name or number, or tap Pip for tips. Pip spins with each tip unless Reduce Motion is on. The Pokédex shows discoveries, while Binder shows prices and puts search, sorting and filters under the magnifying glass.
 - Scan a whole binder page (9, 4 or 12 pockets). Each pocket is read in turn and flips to its matched card; clear matches are ready to add, uncertain ones wait for a tap to confirm, and cards that will unlock a new Pokémon are marked NEW. One tap adds the page. See [binder pages](docs/scanning.md#binder-pages).
+- Figure mode turns the phone into a toy Pokédex for Pokémon figures such as Funko Pops. Point it at one and it shows the Pokémon, plays its cry and reads its entry, type, size and evolutions aloud. Recognition runs on the device, and nothing is added to the card collection. See [figure scanning](docs/figure-scanning.md).
 - Scan and filter Pokémon, Trainer, Item, Energy, Stadium and TAG TEAM cards. Pokémon cards unlock their species entries, including every partner on a TAG TEAM; non-Pokémon cards count toward the binder and collection badges.
 - Delete a saved printing and all its copies with confirmation from card details.
 - Tap card artwork or a scan photo for a full-screen viewer with pinch zoom (1–5×), panning in a clean viewer styled to match the Pokédex.
@@ -85,7 +86,7 @@ pnpm catalog:refresh
 pnpm species:refresh
 ```
 
-`pnpm species:refresh` runs `scripts/refresh-species.py` (Python 3 standard library only) to rebuild `src/data/species-details.json` (about 138 KB) from [PokéAPI's CSV data](https://github.com/PokeAPI/pokeapi/tree/master/data/v2/csv): each species' default-form types, what it evolves from, and its English Pokédex text from the newest main-series game that has one (the journal-style Legends entries are used only when nothing else exists). The output is deterministic, so a rerun only changes when PokéAPI does.
+`pnpm species:refresh` runs `scripts/refresh-species.py` (Python 3 standard library only) to rebuild `src/data/species-details.json` (about 267 KB) from [PokéAPI's CSV data](https://github.com/PokeAPI/pokeapi/tree/master/data/v2/csv): each species' default-form types, height, weight and first regular ability, what it evolves from, whether it is Legendary or Mythical, the type chart, and its English Pokédex text from the newest main-series game that has one (the journal-style Legends entries are used only when nothing else exists). A second entry comes from the game whose text shares the fewest words with the first, and stays empty when every other one tells the same story. The output is deterministic, so a rerun only changes when PokéAPI does.
 
 TCGdex language coverage varies; some cards have no artwork or incomplete metadata. Physical cards are filtered separately from Pokémon TCG Pocket. Current sources and snapshot counts are recorded in `src/data/catalog-meta.json`.
 
@@ -107,4 +108,4 @@ The preview's user LaunchAgent is `com.reallybadnews.pokedex-preview`; it runs t
 
 ## Credits
 
-Card metadata and images: [TCGdex](https://tcgdex.dev/). Pokémon names, types, evolutions, Pokédex text and artwork: [PokéAPI](https://pokeapi.co/). Cries and animated sprites: [Pokémon Showdown](https://play.pokemonshowdown.com/), loaded when played. Pokémon is owned by its respective rights holders. This is an unofficial family fan project.
+Card metadata and images: [TCGdex](https://tcgdex.dev/). Pokémon names, types, evolutions, Pokédex text and artwork: [PokéAPI](https://pokeapi.co/). Cries and animated sprites: [Pokémon Showdown](https://play.pokemonshowdown.com/), loaded when played. Figure recognition: [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) by Google (Apache 2.0). Pokémon is owned by its respective rights holders. This is an unofficial family fan project.

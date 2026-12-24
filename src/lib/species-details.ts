@@ -25,8 +25,41 @@ export type PokemonType = (typeof POKEMON_TYPES)[number];
 
 export type EvolutionMember = { id: number; from?: number };
 
+const RARITIES = ['normal', 'legendary', 'mythical'] as const;
+
+export type Rarity = (typeof RARITIES)[number];
+
+/** Feet and inches round the way the games print them. */
+export type SpeciesSize = { meters: number; kilograms: number; feet: number; inches: number; pounds: number };
+
+/** Follows the type chart alone; an ability such as Levitate can still cancel a weakness. */
+export type TypeMatchups = {
+  /** Attacking types that do four times the damage. */
+  quadruple: PokemonType[];
+  /** Attacking types that do double damage. */
+  double: PokemonType[];
+  /** Attacking types that do half damage or less. */
+  resists: PokemonType[];
+  /** Attacking types that do nothing. */
+  immune: PokemonType[];
+  /** Defending types that take double damage from one of its own types. */
+  strongAgainst: PokemonType[];
+};
+
 // SAFETY: scripts/refresh-species.py writes parallel arrays indexed by species id - 1, with types from POKEMON_TYPES.
-const data = details as { types: PokemonType[]; t: number[][]; from: number[]; text: string[] };
+const data = details as {
+  types: PokemonType[];
+  t: number[][];
+  from: number[];
+  text: string[];
+  second: string[];
+  height: number[]; // Decimeters.
+  weight: number[]; // Hectograms.
+  rarity: number[]; // Indexes into RARITIES.
+  ability: number[]; // Indexes into abilities, where 0 is none.
+  abilities: string[];
+  chart: number[][]; // chart[attacker][defender] in halves: 0 none, 1 half, 2 normal, 4 double.
+};
 
 const known = (id: number) => Number.isInteger(id) && id >= 1 && id <= data.t.length;
 
@@ -94,6 +127,50 @@ export function pokedexEntry(id: number): string | undefined {
   const text = known(id) ? cleanFlavorText(data.text[id - 1]) : '';
 
   return text || undefined;
+}
+
+/** Another game's entry that tells a different story, when there is one. */
+export function secondEntry(id: number): string | undefined {
+  const text = known(id) ? cleanFlavorText(data.second[id - 1]) : '';
+
+  return text || undefined;
+}
+
+export function speciesSize(id: number): SpeciesSize | undefined {
+  if (!known(id)) return undefined;
+  const meters = data.height[id - 1] / 10;
+  const kilograms = data.weight[id - 1] / 10;
+  const inches = Math.round(meters / 0.0254);
+
+  return {
+    meters,
+    kilograms,
+    feet: Math.floor(inches / 12),
+    inches: inches % 12,
+    pounds: Math.round((kilograms / 0.45359237) * 10) / 10,
+  };
+}
+
+export const rarity = (id: number): Rarity => (known(id) ? RARITIES[data.rarity[id - 1]] : 'normal');
+
+/** Its first regular (not hidden) ability. Many species have a second one. */
+export const ability = (id: number): string | undefined =>
+  (known(id) && data.abilities[data.ability[id - 1]]) || undefined;
+
+export function typeMatchups(id: number): TypeMatchups {
+  const own = known(id) ? data.t[id - 1] : [];
+
+  // An unknown species takes normal damage from everything, so every list stays empty.
+  const taken = data.chart.map((row) => own.reduce((damage, defender) => (damage * row[defender]) / 2, 1));
+  const attackers = (hits: (damage: number) => boolean) => data.types.filter((_, i) => hits(taken[i]));
+
+  return {
+    quadruple: attackers((damage) => damage === 4),
+    double: attackers((damage) => damage === 2),
+    resists: attackers((damage) => damage > 0 && damage < 1),
+    immune: attackers((damage) => damage === 0),
+    strongAgainst: data.types.filter((_, defender) => own.some((attacker) => data.chart[attacker][defender] === 4)),
+  };
 }
 
 export const evolvesFrom = (id: number) => (known(id) && data.from[id - 1] ? data.from[id - 1] : undefined);

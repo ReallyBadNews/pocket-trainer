@@ -23,9 +23,12 @@ blender --background --python scripts/blender-assets.py
 blender --background --python scripts/blender-icon.py
 blender --background --factory-startup --python scripts/blender-field-kit.py
 blender --background assets/blender/pip.blend --python scripts/blender-pip-spin.py
+blender --background --factory-startup --python scripts/blender-scanner-device.py -- --output /tmp/scanner
 ```
 
 The field kit generates Pip and the star album. The spin script renders 24 poses of Pip with moving wings and calls FFmpeg to pack the frames into a 6 × 4 PNG. The app uses a static render with Reduce Motion.
+
+The scanner device script renders the figure scanner's Pokédex and measures its screens and keys. Its header explains how to turn the output into `assets/crafted/scanner/`.
 
 The reproducible source scripts create the models directly in Blender. No external generation service or paid asset account is required. To use interactive MCP tools, open Blender normally; the add-on intentionally does not serve commands in background render mode.
 

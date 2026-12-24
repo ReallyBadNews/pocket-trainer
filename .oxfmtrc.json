@@ -16,6 +16,7 @@
     ".windsurf/**",
     "assets/**",
     "docs/**",
+    "modules/**/*.mlmodelc/**",
     "src/data/**",
     "skills-lock.json",
     "tools/oxlint/anti-slop/**"
