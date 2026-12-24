@@ -37,11 +37,17 @@ export type LivePhoto = {
 
 export type LiveMatch = { scan: ScanResult; matches: ScanCandidate[]; language: Language };
 
-/** One card or a binder page, the same on the scan screen and in the camera. Short labels fit between the camera's 44pt buttons at large text. */
+/** What can be scanned, the same on the scan screen and in the camera. Short labels fit between the camera's 44pt buttons at large text. */
 export const SCAN_MODES = [
   { id: 'card', label: 'Card', icon: 'scan' },
   { id: 'page', label: 'Page', icon: 'binder' },
+  { id: 'figure', label: 'Figure', icon: 'dex' },
 ] as const;
+
+export type ScanMode = (typeof SCAN_MODES)[number]['id'];
+
+/** Between the camera's buttons there's room for three words, but not for their icons too. */
+const CAMERA_MODES = SCAN_MODES.map(({ id, label }) => ({ id, label }));
 
 const discard = (uri: string) => {
   try {
@@ -63,6 +69,7 @@ export function LiveCamera({
   onCapture,
   onFallback,
   onLibrary,
+  onFigure,
   onClose,
 }: {
   mode: 'card' | 'page';
@@ -72,6 +79,8 @@ export function LiveCamera({
   onCapture: (photo: LivePhoto, match?: LiveMatch) => void;
   onFallback: () => void;
   onLibrary?: (page?: PageLayout) => void;
+  /** Figures have a camera of their own. */
+  onFigure: () => void;
   onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -273,8 +282,14 @@ export function LiveCamera({
 
   const pickPhoto = () => onLibrary?.(mode === 'page' ? layout : undefined);
 
-  const switchMode = (next: 'card' | 'page') => {
+  const switchMode = (next: ScanMode) => {
     if (next !== mode && !shooting && !found) {
+      if (next === 'figure') {
+        onFigure();
+
+        return;
+      }
+
       setMode(next);
       setHint('looking');
     }
@@ -348,7 +363,7 @@ export function LiveCamera({
           <Segmented
             dark
             label="What are you scanning?"
-            options={SCAN_MODES}
+            options={CAMERA_MODES}
             value={mode}
             onChange={switchMode}
             style={{ flex: 1 }}

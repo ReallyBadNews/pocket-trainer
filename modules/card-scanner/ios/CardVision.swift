@@ -215,6 +215,26 @@ struct CardVision {
     return result
   }
 
+  /// Saves what was read as a small set of disposable previews, for the app to show beside the result. Each folder
+  /// keeps its own newest few, so a stream of figure frames can't push out the card being added.
+  static func savePreview(_ image: CIImage, folder: String = "card-scanner") throws -> URL {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(folder, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    // These disposable previews never enter backups or the cloud.
+    let old = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+    let newestFirst = old.sorted {
+      ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) >
+      ((try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
+    }
+    for (index, file) in newestFirst.enumerated() {
+      let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+      if index >= 8 || date < Date().addingTimeInterval(-86400) { try? FileManager.default.removeItem(at: file) }
+    }
+    let preview = directory.appendingPathComponent(UUID().uuidString + ".jpg")
+    try context.writeJPEGRepresentation(of: image, to: preview, colorSpace: CGColorSpaceCreateDeviceRGB(), options: [:])
+    return preview
+  }
+
   static func recognize(_ url: URL, language: String, words: [String], crop: [Double] = [], detailed: Bool = false, fromCamera: Bool = false) throws -> [String: Any] {
     let started = Date()
     let (image, bounds, detected) = try prepare(url, crop: crop, fromCamera: fromCamera)
@@ -230,20 +250,7 @@ struct CardVision {
     let footerRead = Date()
     var extra: [String: String] = [:]
     if detailed { extra = try refine(image, language: language, words: words) }
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("card-scanner", isDirectory: true)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    // These disposable previews never enter backups or the cloud.
-    let old = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-    let newestFirst = old.sorted {
-      ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) >
-      ((try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
-    }
-    for (index, file) in newestFirst.enumerated() {
-      let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-      if index >= 8 || date < Date().addingTimeInterval(-86400) { try? FileManager.default.removeItem(at: file) }
-    }
-    let preview = directory.appendingPathComponent(UUID().uuidString + ".jpg")
-    try context.writeJPEGRepresentation(of: image, to: preview, colorSpace: CGColorSpaceCreateDeviceRGB(), options: [:])
+    let preview = try savePreview(image)
     return ["text": text(lines),
       "topText": text(lines.filter { $0.boundingBox.midY > 0.73 }, alternatives: 3) + "\n" + (extra["topText"] ?? ""),
       "bottomText": text(footer, alternatives: 3) + "\n" + text(lines.filter { $0.boundingBox.midY < 0.24 }) + "\n" + (extra["bottomText"] ?? ""),

@@ -12,6 +12,10 @@ import {
 } from './catalog';
 import type { Crop, ScanResult } from './scan-types';
 import type { CameraOptics } from './live-capture';
+import type { FigureScores } from './figure-match';
+
+/** `photoUri` is the square around the figure that was looked at. */
+export type FigureRead = FigureScores & { photoUri: string };
 
 const module = requireOptionalNativeModule<{
   backCameraOptics(): Record<string, number>;
@@ -19,6 +23,10 @@ const module = requireOptionalNativeModule<{
   warmUp?(language: string): Promise<boolean>;
   refine(uri: string, language: string, words: string[]): Promise<ScanText>;
   compare(uri: string, urls: string[]): Promise<number[]>;
+  identifyFigure(uri: string, crop: number[]): Promise<FigureRead>;
+  // Development clients built before the figure scanner don't have these.
+  warmUpFigures?(): Promise<boolean>;
+  closeFigures?(): Promise<void>;
 }>('CardScanner');
 
 export const canRecognize = !!module;
@@ -93,4 +101,21 @@ export async function refineCard(uri: string, language: Language): Promise<ScanT
   if (!module) throw new Error('Detailed reading is available in the installed app.');
 
   return module.refine(uri, language, recognitionWords(language));
+}
+
+/** Compares a photo with every Pokémon. `crop` is the camera's guide; without one the photo's main subject is used. */
+export async function identifyFigure(uri: string, crop?: Crop): Promise<FigureRead> {
+  if (!module) throw new Error('Figure scanning is available in the installed iPhone/iPad app.');
+
+  return module.identifyFigure(uri, crop ?? []);
+}
+
+/** Loads the figure model while the Pokédex opens. Resolves false when this app or device can't read figures. */
+export async function warmUpFigures(): Promise<boolean> {
+  return module?.warmUpFigures?.().catch(() => false) ?? false;
+}
+
+/** Frees the figure model's memory once the scanner closes. */
+export function closeFigures() {
+  module?.closeFigures?.().catch(() => {});
 }

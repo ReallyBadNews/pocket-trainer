@@ -7,6 +7,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useChromeScroll } from '@/components/scroll-chrome';
 import { ZoomablePhoto } from '@/components/zoomable-photo';
 import { Image } from 'expo-image';
@@ -35,13 +36,16 @@ import {
   Icon,
   IconButton,
   LinkButton,
+  pressFx,
   R,
   S,
   SearchBox,
   Segmented,
+  tick,
   Txt,
   ui,
 } from '@/components/pokedex-ui';
+import scannerLayout from '../../assets/crafted/scanner/layout.json';
 import {
   fetchCard,
   needsScanRefinement,
@@ -66,8 +70,14 @@ import { CARD_FILTERS, cardKindLabel, scanTypeHint, type CardFilter } from '@/li
 import { identifyProgressively, type ScanStage } from '@/lib/scan-pipeline';
 import { CardPriceTag } from '@/components/card-values';
 import { PageScan } from './page-scan';
+import { SCANNER_ROOM } from '@/components/scanner-device';
 import { Sheet } from '@/components/sheet';
-import { LiveCamera, SCAN_MODES, type LiveMatch, type LivePhoto } from '@/components/live-camera';
+import { FigureScanner } from './figure-scanner';
+import { LiveCamera, SCAN_MODES, type LiveMatch, type LivePhoto, type ScanMode } from '@/components/live-camera';
+
+// Held upright like the toy. Only an iPad has the height for both panels side by side.
+const SCANNER_ORIENTATIONS: ('portrait' | 'landscape')[] =
+  Platform.OS === 'ios' && Platform.isPad ? ['portrait', 'landscape'] : ['portrait'];
 
 const MATCH_NOTE = 'Match the picture and bottom number.';
 
@@ -126,7 +136,8 @@ function ScanSession({
   const { fontScale } = useWindowDimensions();
   const { trainer } = useCollection();
   const addCards = useAddCards();
-  const [mode, setMode] = useState<'card' | 'page'>('card');
+  const [mode, setMode] = useState<ScanMode>('card');
+  const [figuresOpen, setFiguresOpen] = useState(false);
   const [quickDismissed, setQuickDismissed] = useState(false);
   const [quickBusy, setQuickBusy] = useState(false);
   const [liveOpen, setLiveOpen] = useState(startCamera && Device.isDevice && Platform.OS === 'ios' && canRecognize);
@@ -371,6 +382,19 @@ function ScanSession({
     setLiveOpen(false);
   }
 
+  function switchMode(next: ScanMode) {
+    ++generation.current;
+    setImproving('done');
+    setPagePhoto(null);
+    setMode(next);
+  }
+
+  // Choosing Figure inside a camera goes straight to the Pokédex, since a camera is what was wanted.
+  function openFigures() {
+    switchMode('figure');
+    setFiguresOpen(true);
+  }
+
   // The live camera may already have read the card; otherwise the photo goes through the normal reader.
   function acceptLive(next: LivePhoto, match?: LiveMatch) {
     setLiveOpen(false);
@@ -485,22 +509,59 @@ function ScanSession({
     sure || (mode === 'card' && (finding || photo)) ? null : (
       <>
         <Txt accessibilityRole="header" variant="title">
-          Scan cards
+          {mode === 'figure' ? 'Scan figures' : 'Scan cards'}
         </Txt>
         <Segmented
           label="What are you scanning?"
           options={SCAN_MODES}
           value={mode}
           onChange={(id) => {
-            if (busy) return;
-            ++generation.current;
-            setImproving('done');
-            setPagePhoto(null);
-            setMode(id);
+            if (!busy) switchMode(id);
           }}
         />
         {mode === 'page' && languageChoice}
       </>
+    );
+
+  if (mode === 'figure')
+    return (
+      <Animated.ScrollView {...scroll} contentContainerStyle={[s.list, s.figures, scroll.contentContainerStyle]}>
+        {intro}
+        {/* The button below does the same thing, so screen readers skip the picture. */}
+        <Pressable
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          onPress={() => {
+            tick();
+            setFiguresOpen(true);
+          }}
+          style={(state) => [s.cover, pressFx(state)]}
+        >
+          <Image
+            source={require('../../assets/crafted/scanner/cover.webp')}
+            style={{ width: '100%', aspectRatio: scannerLayout.cover.width / scannerLayout.cover.height }}
+            contentFit="contain"
+          />
+        </Pressable>
+        <Button title="Open the Pokédex" icon="scan" onPress={() => setFiguresOpen(true)} />
+        <Txt muted variant="caption">
+          Works best with one figure at a time, close up and in good light.
+        </Txt>
+        <Modal
+          visible={figuresOpen}
+          animationType="fade"
+          presentationStyle="fullScreen"
+          supportedOrientations={SCANNER_ORIENTATIONS}
+          onRequestClose={() => setFiguresOpen(false)}
+        >
+          {figuresOpen && (
+            <SafeAreaProvider style={s.scannerRoom}>
+              <FigureScanner onClose={() => setFiguresOpen(false)} />
+            </SafeAreaProvider>
+          )}
+        </Modal>
+      </Animated.ScrollView>
     );
 
   if (mode === 'page')
@@ -515,6 +576,7 @@ function ScanSession({
           setMode('card');
           acceptLive(next, match);
         }}
+        onFigure={openFigures}
         onAdded={(added) => onAdded(added, 'page')}
       />
     );
@@ -563,6 +625,7 @@ function ScanSession({
           onCapture={acceptLive}
           onFallback={() => leaveLive(() => takePhoto(false, true))}
           onLibrary={(page) => leaveLive(() => takePhoto(true, false, page))}
+          onFigure={() => leaveLive(openFigures)}
           onClose={() => setLiveOpen(false)}
         />
       )}
@@ -965,6 +1028,9 @@ function ScanCollectionStatus({ quantity }: { quantity: number }) {
 
 const s = StyleSheet.create({
   list: { padding: S.xl, paddingBottom: 40 },
+  figures: { gap: S.lg },
+  cover: { alignSelf: 'center', width: '62%', maxWidth: 260 },
+  scannerRoom: { backgroundColor: SCANNER_ROOM },
   quick: { gap: S.md },
   quickArt: { width: 180, maxWidth: '70%', alignSelf: 'center' },
   collectionStatus: {

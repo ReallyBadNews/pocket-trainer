@@ -130,6 +130,11 @@ export const normalize = (value: string) =>
     .toLowerCase()
     .replace(/[\s\p{P}\p{S}]/gu, '');
 
+/** Species whose name in any card language, or Pokédex number, contains the query. An empty query matches them all. */
+export const matchesSpecies = (pokemon: (typeof species)[number], query: string) =>
+  !query ||
+  normalize(`${LANGUAGES.map((lang) => pokemon[lang] ?? '').join('')}${pokemon.id}`).includes(normalize(query));
+
 /** A promo's code and number without punctuation or leading zeros, so SVP 085 and 085/SV-P are svp85. */
 const promoKey = (printed: string) => {
   const code = printed.replace(/[^A-Za-z]/g, '').toLowerCase(),

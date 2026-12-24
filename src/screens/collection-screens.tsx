@@ -23,8 +23,8 @@ import {
   ui,
 } from '@/components/pokedex-ui';
 import { useCollection } from '@/lib/collection-context';
-import { catalogSet, species, speciesImage, normalize } from '@/lib/catalog';
-import { LANGUAGES, LANGUAGE_CODES, LANGUAGE_LABELS } from '@/lib/languages';
+import { catalogSet, matchesSpecies, species, speciesImage } from '@/lib/catalog';
+import { LANGUAGE_CODES, LANGUAGE_LABELS } from '@/lib/languages';
 import { collectorNumber, discoveredIds, duplicateCards, FINISH_LABELS, totalCards } from '@/lib/model';
 import { CardPriceTag, CollectionValue } from '@/components/card-values';
 import { HoloShine } from '@/components/celebration';
@@ -77,7 +77,7 @@ export function DexScreen() {
           (show !== 'discovered' || discovered.has(s.id)) &&
           (!region || (s.id >= region.first && s.id <= region.last)) &&
           (!activeType || speciesTypes(s.id).includes(activeType)) &&
-          (!query || normalize(`${LANGUAGES.map((lang) => s[lang] ?? '').join('')}${s.id}`).includes(normalize(query))),
+          matchesSpecies(s, query),
       ),
     [query, show, region, discovered, activeType],
   );

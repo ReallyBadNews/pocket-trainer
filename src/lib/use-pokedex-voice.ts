@@ -19,10 +19,29 @@ const pickVoice = () =>
     )
     .catch(() => undefined));
 
+let scannerVoice: Promise<string | undefined> | undefined;
+
+// The scanner sounds like a machine, as the show's Pokédex does. Fred comes with iOS; without him the clear voice
+// reads instead, pitched down.
+const FRED = 'com.apple.speech.synthesis.voice.Fred';
+
+const pickScannerVoice = () =>
+  (scannerVoice ??= Speech.getAvailableVoicesAsync()
+    .then((voices) => voices.find((v) => v.identifier === FRED)?.identifier)
+    .catch(() => undefined));
+
+/** `onWord` gets the character each spoken word starts at. `onDone` runs only when the reading reaches its end. */
+export type SayOptions = { onWord?: (charIndex: number) => void; onDone?: () => void };
+
+const CRY_LIMIT_MS = 3500;
+
+/** Without this, a sound that ends also silences any speech that started meanwhile: both share one audio session. */
+export const SHARES_AUDIO = { keepAudioSessionActive: true };
+
 let audioReady: Promise<void> | undefined;
 
 // Cries are sound effects, so they follow the ring/silent switch and mix with other audio.
-const prepareAudio = () =>
+export const prepareAudio = () =>
   (audioReady ??= setAudioModeAsync({ playsInSilentMode: false, interruptionMode: 'mixWithOthers' }).catch(() => {}));
 
 /** Reads Pokédex entries aloud and plays cries; everything stops when the screen closes. */
@@ -42,25 +61,67 @@ export function usePokedexVoice() {
     };
   }, []);
 
-  async function cry(id: number) {
+  /** Resolves true once the cry has played or couldn't, and false when something else interrupted it. */
+  async function cry(id: number): Promise<boolean> {
     const url = cryUrl(id);
-
-    if (!url) return;
     const request = ++generation.current;
     setSpeaking(null);
     player.current?.remove();
     player.current = null;
     await Speech.stop();
+
+    if (!url) return alive.current && request === generation.current;
     await prepareAudio();
 
-    if (!alive.current || request !== generation.current) return;
+    if (!alive.current || request !== generation.current) return false;
 
     try {
-      player.current = createAudioPlayer(url);
-      player.current.play();
+      const playing = createAudioPlayer(url, SHARES_AUDIO);
+      player.current = playing;
+      await new Promise<void>((resolve) => {
+        // Offline, or on a slow connection, the reading goes ahead without the cry.
+        const limit = setTimeout(resolve, CRY_LIMIT_MS);
+        playing.addListener('playbackStatusUpdate', (status) => {
+          if (!status.didJustFinish) return;
+          clearTimeout(limit);
+          resolve();
+        });
+        playing.play();
+      });
     } catch {
       player.current = null;
     }
+
+    return alive.current && request === generation.current;
+  }
+
+  /** Reads any text in the scanner's voice. */
+  async function say(text: string, { onWord, onDone }: SayOptions = {}) {
+    const request = ++generation.current;
+    setSpeaking(null);
+    player.current?.remove();
+    player.current = null;
+    await Speech.stop();
+    const fred = await pickScannerVoice();
+    const identifier = fred ?? (await pickVoice());
+    const current = () => alive.current && request === generation.current;
+
+    if (!current()) return;
+    Speech.speak(text, {
+      language: 'en-US',
+      voice: identifier,
+      pitch: fred ? 1 : 0.75,
+      rate: fred ? 0.98 : 0.95,
+      onBoundary: ({ charIndex }: { charIndex: number }) => {
+        if (current()) onWord?.(charIndex);
+      },
+      onDone: () => {
+        if (current()) onDone?.();
+      },
+      onError: () => {
+        if (current()) onDone?.();
+      },
+    });
   }
 
   async function speak(id: number) {
@@ -99,5 +160,5 @@ export function usePokedexVoice() {
     setSpeaking(null);
   }
 
-  return { speaking, speak, stop, cry };
+  return { speaking, speak, say, stop, cry };
 }
